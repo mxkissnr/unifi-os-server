@@ -9,6 +9,7 @@ jobs:
   check-update:
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -19,6 +20,7 @@ jobs:
         run: bash ./scripts/check-update.sh
 
       - name: Create Pull Request
+        id: cpr
         if: steps.check.outputs.updated == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -34,3 +36,11 @@ jobs:
           branch: update-uos/${{ steps.check.outputs.new_version }}
           labels: uos-update
           delete-branch: true
+
+      # The PR push above starts no workflow, so `build` would never report.
+      - name: Build the PR branch
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.cpr.outputs.pull-request-branch }}
+        run: gh workflow run build-image.yaml --ref "$BRANCH"
