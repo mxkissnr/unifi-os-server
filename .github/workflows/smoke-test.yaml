@@ -1,0 +1,91 @@
+name: Smoke test image
+
+# Starts the image the way docker-compose.yaml does and checks that UniFi OS
+# actually comes up: GUI on 11443, inform port 8080, no unexpected failed
+# systemd units. Called by release-on-merge.yaml before `latest` moves and the
+# GitHub Release is created; can also be run by hand against any tag.
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Full image reference to test"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Full image reference to test, e.g. ghcr.io/mxkissnr/unifi-os-server:v6.0.24"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ${{ inputs.image }}
+      # Units that always fail inside a container and say nothing about the
+      # image: there is no tty, and containers cannot load kernel modules.
+      EXPECTED_FAILED_UNITS: "getty@tty1.service systemd-modules-load.service"
+    steps:
+      - name: Log in to ghcr
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Start container (same settings as docker-compose.yaml)
+        run: |
+          docker pull "$IMAGE"
+          docker run -d --name uos --privileged --cgroupns=host \
+            --tmpfs /run:exec --tmpfs /run/lock --tmpfs /tmp:exec \
+            --tmpfs /var/lib/journal --tmpfs /var/opt/unifi/tmp:size=64m \
+            -e UOS_SYSTEM_IP=127.0.0.1 -e MONGO_INTERNAL=true \
+            -v uos-data:/data -v uos-lib:/var/lib/uosserver -v uos-unifi:/var/lib/unifi \
+            -p 11443:443 -p 8080:8080 "$IMAGE"
+
+      - name: Wait for GUI (11443) and inform port (8080)
+        run: |
+          for i in $(seq 1 90); do
+            gui=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:11443/ || true)
+            inform=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/inform || true)
+            if [ "$gui" != "000" ] && [ "${gui:0:1}" != "5" ] && [ "$inform" != "000" ]; then
+              echo "Ready after $((i*10))s (gui=$gui inform=$inform)"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::UniFi OS did not come up within 15 min (gui=$gui inform=$inform)"; exit 1
+
+      - name: Check services and Network app
+        run: |
+          # Give the remaining units time to start or fail before judging.
+          sleep 120
+          docker exec uos cat /usr/lib/version
+          docker exec uos sh -c 'systemctl list-units --type=service --no-legend | grep -iE "unifi|uos|mongo|postgres|rabbit|nginx"'
+
+          status=$(curl -sk https://127.0.0.1:11443/proxy/network/status)
+          echo "Network app status: $status"
+          echo "$status" | grep -q '"rc":"ok"' || { echo "::error::Network app not ok"; exit 1; }
+
+          unexpected=""
+          for unit in $(docker exec uos systemctl --failed --no-legend --plain | awk '{print $1}'); do
+            case " $EXPECTED_FAILED_UNITS " in
+              *" $unit "*) echo "expected failure: $unit" ;;
+              *) unexpected="$unexpected $unit" ;;
+            esac
+          done
+          if [ -n "$unexpected" ]; then
+            echo "::error::Unexpected failed units:$unexpected"; exit 1
+          fi
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          docker exec uos systemctl --failed --no-legend || true
+          docker logs uos 2>&1 | tail -300

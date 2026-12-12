@@ -40,13 +40,15 @@ Two independent GitHub Actions flows, chained by a PR:
    `ARG UOS_SERVER_VERSION` in `Dockerfile` against Ubiquiti's firmware API and, if newer,
    patches the four ARGs in place and opens a PR (branch `update-uos/<version>`, label
    `uos-update`).
-2. **`release-on-merge.yaml`** fires when that PR merges (or via manual `workflow_dispatch`):
-   extracts the version from `Dockerfile`, creates a git tag + GitHub Release. It does **not**
-   build/push the image itself — publishing the Release fires a `release: published` event,
-   which `build-image.yaml` picks up to actually build and push
-   `ghcr.io/mxkissnr/unifi-os-server` (multi-arch, semver + `latest` tags). Keep it that way —
-   duplicating the `docker/build-push-action` step in both workflows means two redundant builds
-   racing to push the same tags.
+2. **`release-on-merge.yaml`** fires when that PR merges (or via manual `workflow_dispatch`)
+   and runs these jobs in order: `prepare` (version from `Dockerfile`, git tag) → `build`
+   (calls `build-image.yaml`, pushes only `vX.Y.Z`) → `smoke` (calls `smoke-test.yaml`: starts
+   the image like `docker-compose.yaml`, waits for the GUI and inform port, checks the Network
+   app and failed systemd units) → `promote` (moves `vX.Y`, `vX`, `latest`, `main` to the tested
+   image with `buildx imagetools`, no rebuild) → `release` (GitHub Release). A failing smoke test
+   stops the run before `latest` moves. Builds triggered by `pull_request` only get read access
+   to the Actions cache, hence `ignore-error=true` on `cache-to`. `smoke-test.yaml` can also be
+   run by hand against any image tag.
 
 `build-image.yaml` also builds (but doesn't push a versioned/`latest` tag for) any push to a
 non-`main` branch, so feature/fix branches get their own preview image tagged by branch name.

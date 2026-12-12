@@ -24,7 +24,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    # Cold-cache multi-arch builds took up to 25 min; 30 cut off #36.
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -51,14 +52,14 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Release builds push only the exact version tag. The floating tags
+          # (vX.Y, vX, latest, main) are moved by release-on-merge.yaml after
+          # the smoke test passed, so a broken image never becomes `latest`.
           tags: |
             type=semver,pattern={{version}},prefix=v,value=v${{ inputs.version }}
-            type=semver,pattern={{major}}.{{minor}},prefix=v,value=v${{ inputs.version }}
-            type=semver,pattern={{major}},prefix=v,value=v${{ inputs.version }}
-            type=raw,value=latest,enable=${{ inputs.version != '' }}
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ inputs.version == '' }}
           flavor: |
-            latest=auto
+            latest=false
 
       - name: Build and push image
         id: push

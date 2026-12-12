@@ -67,10 +67,47 @@ jobs:
       contents: read
       packages: write
 
-  release:
+  smoke:
     needs:
       - prepare
       - build
+    uses: ./.github/workflows/smoke-test.yaml
+    with:
+      image: ghcr.io/${{ github.repository }}:v${{ needs.prepare.outputs.version }}
+    permissions:
+      contents: read
+      packages: read
+
+  promote:
+    needs:
+      - prepare
+      - smoke
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to ghcr
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Point floating tags at the tested image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          MINOR="${VERSION%.*}"
+          MAJOR="${VERSION%%.*}"
+          docker buildx imagetools create \
+            -t "$IMAGE:v$MINOR" -t "$IMAGE:v$MAJOR" -t "$IMAGE:latest" -t "$IMAGE:main" \
+            "$IMAGE:v$VERSION"
+
+  release:
+    needs:
+      - prepare
+      - promote
 
     runs-on: ubuntu-latest
 
