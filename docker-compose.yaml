@@ -4,8 +4,10 @@ services:
     container_name: unifi-os-server
     privileged: true
     cgroup: host
+    pids_limit: 65536
     extra_hosts:
       host.docker.internal: host-gateway
+      host.containers.internal: host-gateway
     tmpfs:
       - /run:exec
       - /run/lock
@@ -16,17 +18,15 @@ services:
       # Replace with the host's actual reachable IP/hostname — devices adopt
       # against this address, 127.0.0.1 will not work outside this container.
       - UOS_SYSTEM_IP=127.0.0.1
-      - MONGO_INTERNAL=true
     volumes:
-      - ./uosserver:/var/lib/uosserver
-      - ./var-lib-unifi:/var/lib/unifi
       - ./data:/data
+      # Only read once when upgrading from v5: the entrypoint moves the Network
+      # data to /data/unifi/data. Can be removed after a successful upgrade.
+      - ./var-lib-unifi:/var/lib/unifi
     ports:
       - 11443:443
       - 8080:8080
       - 3478:3478/udp
-      - 10003:10003/udp
-      - 5005:5005
       - 9543:9543
       - 6789:6789
       - 8444:8444
@@ -36,4 +36,10 @@ services:
       - 8880:8880
       - 8881:8881
       - 8882:8882
+      - 28082:28082
+    healthcheck:
+      test: curl --fail http://127.0.0.1/api/ping || exit 1
+      interval: 60s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped

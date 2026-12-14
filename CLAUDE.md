@@ -66,16 +66,22 @@ there's exactly one place that knows how to unpack the installer.
 ## Runtime (`uos-entrypoint.sh`)
 
 Bootstraps a few things systemd/UniFi expect before `exec /sbin/init`: a stable `UOS_UUID` in
-`/data/uos_uuid` (persisted across restarts), version/platform files under `/usr/lib`, log dirs
-for nginx/mongodb/rabbitmq, and `system.properties` (`system_ip`, optionally external MongoDB
-settings via `MONGO_INTERNAL=false`). `UOS_SYSTEM_IP` is required and the container exits if it's
-unset. Journald output is piped to stdout so `docker logs` shows the actual UniFi service logs,
-not just the entrypoint's own lines.
+`/data/uos_uuid` (persisted across restarts), version/platform files under `/usr/lib` (the version
+string carries a `v` before the number since UOS 6), log dirs for nginx/rabbitmq, Postgres
+ownership under `/data/postgresql`, and `system_ip` in `/data/unifi/data/system.properties`.
+`UOS_SYSTEM_IP` is required and the container exits if it's unset. Journald output is piped to
+stdout so `docker logs` shows the actual UniFi service logs, not just the entrypoint's own lines.
+
+UOS 6 (Debian 13, Network 11 on Postgres instead of MongoDB) needs a one-time v5 migration, ported
+from upstream lemker v2.0.0: if `/var/lib/unifi/db` exists and `/data/unifi/data` does not, the
+Network data is copied there (via a `.migrating` temp dir, so an interrupted copy is retried),
+then ownership is fixed for the new image's uids. Network itself converts the old database on its
+first start. The migration is one-way: back up `/data` and `/var/lib/unifi` before upgrading.
 
 ## docker-compose.yaml
 
-`UOS_SYSTEM_IP=127.0.0.1` and the local bind mounts (`./uosserver`, `./var-lib-unifi`, `./data`)
-are placeholders — a real deployment needs the host's actual reachable IP/hostname so devices can
+`UOS_SYSTEM_IP=127.0.0.1` and the local bind mounts (`./data`, `./var-lib-unifi`; the latter only
+matters for the v5 upgrade) are placeholders — a real deployment needs the host's actual reachable IP/hostname so devices can
 be adopted. `privileged: true` + `cgroup: host` are required because UniFi OS Server runs its
 components as systemd services needing host cgroup access (see README FAQ) — don't try to narrow
 this to specific capabilities without confirming systemd still starts cleanly in the container,
