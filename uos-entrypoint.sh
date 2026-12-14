@@ -139,7 +139,8 @@ fi
 for PG_CLUSTER_DIR in /data/postgresql/*/*/; do
   PG_CLUSTER_DIR="${PG_CLUSTER_DIR%/}"
   PG_DATA_DIR="$PG_CLUSTER_DIR/data"
-  { [ -L "$PG_CLUSTER_DIR" ] || [ -L "$PG_DATA_DIR" ]; } && continue
+  # Never follow symlinks as root: the cluster dirs belong to postgres
+  { [ -L "${PG_CLUSTER_DIR%/*}" ] || [ -L "$PG_CLUSTER_DIR" ] || [ -L "$PG_DATA_DIR" ]; } && continue
   [ -d "$PG_DATA_DIR" ] || continue
   PG_MODE=$(stat -c %a "$PG_DATA_DIR")
   if [[ "$PG_MODE" != "700" && "$PG_MODE" != "750" ]] \
