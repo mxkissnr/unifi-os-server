@@ -8,14 +8,14 @@ on:
         required: true
         type: string
 
+  # Every branch builds, docs-only too: `build` is a required check on main.
   push:
     branches-ignore:
       - main
-    paths-ignore:
-      - 'kubernetes/**'
-      - '**.md'
-      - 'docker-compose.yaml'
-      - 'renovate.json'
+
+  # check-update.yaml opens UOS update PRs with GITHUB_TOKEN, whose pushes
+  # start no workflow; it dispatches this build on the PR branch instead.
+  workflow_dispatch: {}
 
 env:
   REGISTRY: ghcr.io
