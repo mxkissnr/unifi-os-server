@@ -60,8 +60,10 @@ if [ -d /var/lib/unifi/db ] && [ ! -e "$UNIFI_DATA_DIR" ]; then
     log "UniFi Network data moved"
     MIGRATE_V5=1
   else
-    log "ERROR: moving UniFi Network data failed"
+    # Stop here: starting would create an empty $UNIFI_DATA_DIR and skip the move for good
+    log "ERROR: moving UniFi Network data failed (disk full?), not starting"
     rm -rf "$UNIFI_DATA_DIR.migrating"
+    exit 1
   fi
 fi
 
@@ -137,12 +139,13 @@ fi
 for PG_CLUSTER_DIR in /data/postgresql/*/*/; do
   PG_CLUSTER_DIR="${PG_CLUSTER_DIR%/}"
   PG_DATA_DIR="$PG_CLUSTER_DIR/data"
+  { [ -L "$PG_CLUSTER_DIR" ] || [ -L "$PG_DATA_DIR" ]; } && continue
   [ -d "$PG_DATA_DIR" ] || continue
   PG_MODE=$(stat -c %a "$PG_DATA_DIR")
   if [[ "$PG_MODE" != "700" && "$PG_MODE" != "750" ]] \
     || [ -n "$(find "$PG_CLUSTER_DIR" -path "$PG_CLUSTER_DIR/.configured" -prune -o ! -user postgres -print -quit)" ]; then
     log "Fixing PostgreSQL permissions for $PG_CLUSTER_DIR"
-    chown postgres:postgres "$PG_CLUSTER_DIR"
+    chown -h postgres:postgres "$PG_CLUSTER_DIR"
     find "$PG_CLUSTER_DIR" -mindepth 1 -maxdepth 1 ! -name .configured -exec chown -hR postgres:postgres {} +
     chmod 700 "$PG_DATA_DIR"
   fi
@@ -155,12 +158,13 @@ ensure_dir "/var/log/rabbitmq" "rabbitmq:rabbitmq"
 # --- system_ip for UniFi Network ---
 UNIFI_SYSTEM_PROPERTIES="$UNIFI_DATA_DIR/system.properties"
 [ -d "$UNIFI_DATA_DIR" ] || install -d -o unifi -g unifi /data/unifi "$UNIFI_DATA_DIR"
-if grep -q "^system_ip=" "$UNIFI_SYSTEM_PROPERTIES" 2>/dev/null; then
-  sed -i "s|^system_ip=.*|system_ip=${UOS_SYSTEM_IP//&/\\&}|" "$UNIFI_SYSTEM_PROPERTIES"
-else
-  echo "system_ip=${UOS_SYSTEM_IP}" >> "$UNIFI_SYSTEM_PROPERTIES"
-fi
-chown unifi:unifi "$UNIFI_SYSTEM_PROPERTIES"
+# The directory belongs to unifi: write as unifi so a planted symlink is not followed as root
+runuser -u unifi -- env F="$UNIFI_SYSTEM_PROPERTIES" IP="$UOS_SYSTEM_IP" sh -c '
+  if grep -q "^system_ip=" "$F" 2>/dev/null; then
+    grep -v "^system_ip=" "$F" > "$F.tmp"; echo "system_ip=$IP" >> "$F.tmp"; mv -f "$F.tmp" "$F"
+  else
+    echo "system_ip=$IP" >> "$F"
+  fi' || { log "ERROR: cannot write $UNIFI_SYSTEM_PROPERTIES"; exit 1; }
 
 # --- Journal ins Docker-Log weiterleiten ---
 exec 3>&1
