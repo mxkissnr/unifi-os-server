@@ -8,9 +8,6 @@ on:
         required: true
         type: string
 
-  # Manual preview build of a branch, for when push events don't trigger.
-  workflow_dispatch:
-
   push:
     branches-ignore:
       - main
@@ -60,7 +57,7 @@ jobs:
           # the smoke test passed, so a broken image never becomes `latest`.
           tags: |
             type=semver,pattern={{version}},prefix=v,value=v${{ inputs.version }}
-            type=ref,event=branch,enable=${{ inputs.version == '' && github.ref != 'refs/heads/main' }}
+            type=ref,event=branch,enable=${{ inputs.version == '' }}
           flavor: |
             latest=false
 
