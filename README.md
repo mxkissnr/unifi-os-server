@@ -28,7 +28,6 @@ Your ingress controller must be modified to accept extra ports. For example, `in
 
 ```yaml
 tcp:
-  5005: "unifi/unifi-os-server-rtp-svc:5005" # Optional
   9543: "unifi/unifi-os-server-id-hub-svc:9543" # Optional
   6789: "unifi/unifi-os-server-mobile-speedtest-svc:6789" # Optional
   8080: "unifi/unifi-os-server-communication-svc:8080"
@@ -41,8 +40,15 @@ tcp:
 udp:
   3478: "unifi/unifi-os-server-stun-svc:3478"
   5514: "unifi/unifi-os-server-syslog-svc:5514" # Optional
-  10003: "unifi/unifi-os-server-discovery-svc:10003"
 ```
+
+## Upgrading from v5 to v6
+
+UniFi OS Server 6 moves to Debian 13, and Network 11 keeps its data in `/data/unifi/data`
+instead of `/var/lib/unifi`. The image migrates a v5 install on its first start: it moves the
+Network data and fixes file ownership for the new image. The migration is one-way, so stop the
+container and back up `./data` and `./var-lib-unifi` first. After a successful upgrade the
+`/var/lib/unifi` mount can be removed (the container log says so).
 
 # Parameters
 
@@ -73,14 +79,12 @@ Overrides your detected hardware platform. Accepted values are: `synology`.
 | Protocol | Port | Direction | Usage |
 |----|----|----|----|
 | TCP | 11443 | Ingress | UniFi OS Server GUI/API |
-| TCP | 5005 | Ingress | RTP (Real-time Transport Protocol) control protocol |
 | TCP | 9543 | Ingress | UniFi Identity Hub |
 | TCP | 6789 | Ingress | UniFi mobile speed test |
 | TCP | 8080 | Ingress | Device and application communication |
 | TCP | 8444 | Ingress | Secure Portal for Hotspot |
 | UDP | 3478 | Both | STUN for device adoption and communication *(also required for Remote Management)* |
 | UDP | 5514 | Ingress | Remote syslog capture |
-| UDP | 10003 | Ingress | Device discovery during adoption |
 | TCP | 28082 | Ingress | Device support files download |
 | TCP | 5671 | Ingress | AQMPS |
 | TCP | 8880 | Ingress | Hotspot portal redirection (HTTP) |
